@@ -31,6 +31,5 @@ scripts/run_bench.sh build 500000  # 基准对比矩阵
 
 ## 文档
 
-- [docs/LEARNING_GUIDE.md](docs/LEARNING_GUIDE.md)：代码阅读顺序、LSM-tree 核心概念、15 道面试题（标注答案在代码哪里）、动手练习
 - [docs/PROGRESS.md](docs/PROGRESS.md)：各阶段完成内容、运行方式、基准结果与分析
 - [docs/DECISIONS.md](docs/DECISIONS.md)：每个设计决策的原因与备选方案
