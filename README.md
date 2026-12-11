@@ -1,6 +1,8 @@
 # lsm-kv
 
-一个用 C++20 从零实现的 LSM-tree 键值存储引擎，结构参考 LevelDB，面向学习与面试讲解。只依赖标准库和 Linux 系统调用。
+一个 C++20 实验性 LSM-tree 键值存储引擎，结构参考 LevelDB，仅依赖标准库和 Linux 系统调用。
+
+**English overview:** An experimental LSM-tree key-value engine with WAL recovery, SSTables, Bloom filters, leveled compaction, concurrent reads and an epoll-based TCP interface. See [docs/PROGRESS.md](docs/PROGRESS.md) for benchmark conditions and known limitations.
 
 **功能**
 
