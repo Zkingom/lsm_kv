@@ -1,4 +1,6 @@
-# 进度
+# 开发记录归档
+
+> 保留历史阶段的实现与跑分记录。表格数据未调整。早期阶段描述可能已失效，当前构建和故障边界以 [README](../../README.md) 为准，指标口径见[基准说明](../BENCHMARKS.md)。历史测试记录不代表当前提交的检查结果。示例已更新为显式监听环回地址。
 
 ## 怎么运行
 
@@ -75,13 +77,13 @@ scripts/run_tsan.sh                  # ThreadSanitizer 编译并跑全部测试
 - `include/kv/protocol.h`：文本协议 `SET/GET/DEL/SCAN/PING`（格式见头文件）。
 - `include/kv/server.h`：epoll 单 Reactor，非阻塞 socket，按行分帧（处理粘包/拆包），输出背压，eventfd 优雅退出。
 - `include/kv/client.h` + `tools/kv_cli.cpp`：阻塞式客户端（交互模式 / 单条命令 / 管道输入）。
-- `tools/kv_server.cpp`：`kv_server --port 6380 --dir ./kvdata`，Ctrl+C 优雅退出。
+- `tools/kv_server.cpp`：`kv_server --bind 127.0.0.1 --port 6380 --dir ./kvdata`，Ctrl+C 优雅退出。
 - 测试：`tests/server_test.cpp`——协议单元测试；真实 TCP：读写、管道化多条命令、半条命令分多次发送、8 个客户端并发（TSan 下也通过）。
 
 手动体验：
 
 ```bash
-./build/kv_server --port 6380 --dir /tmp/kvdata &
+./build/kv_server --bind 127.0.0.1 --port 6380 --dir ./kvdata &
 ./build/kv_cli --port 6380                # 交互模式
 ./build/kv_cli --port 6380 SET name alice # 单条命令
 printf 'SET a 1
@@ -101,7 +103,7 @@ SCAN a -
 - 新增统计接口 `DB::GetStats()`（用户写入字节、刷盘/压缩写出字节、压缩次数、数据块读取次数）。
 
 **测试环境**：i7-12700H（20 线程），WSL2 Ubuntu 24.04，ext4，Release `-O2`。50 万条，键 16B、值 100B（约 58MB）。
-数据都在 OS 页缓存中（"热读"），每组只跑一次，波动约 ±10%。
+按 OS 页缓存热读口径记录，每组只跑一次。原记录估计波动约 ±10%，没有重复测量支持这个区间。
 
 ### 1. 基线（布隆过滤器开，MemTable 4MB）
 
@@ -145,7 +147,7 @@ SCAN a -
 
 - 独立复习指南已从当前主分支移出；历史版本仍可追溯。
 - `README.md`：项目概览与快速开始。
-- `docs/BLOCKERS.md`：无未解决问题；记录了两个环境问题的解决办法。
+- [构建故障排查](../TROUBLESHOOTING.md) 记录了两个环境问题的解决办法。
 
 ## 总体状态
 
