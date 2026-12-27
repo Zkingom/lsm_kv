@@ -63,7 +63,7 @@ void DB::FlushImmutable(std::unique_lock<std::mutex>& lock) {
   version->levels[0].insert(version->levels[0].begin(), std::move(meta));
   // [持久化] 顺序很重要：先让 MANIFEST 记住新文件并推进 log_number（imm 刷完后只有
   // 当前 WAL 还需要），再把新版本装上、删除旧 WAL。
-  // [性能] SaveManifest 有 fsync，持锁期间读者拿 SuperVersion 会稍等（毫秒级）。
+  // [性能] SaveManifest 包含同步操作，可能延迟读者获取 SuperVersion。
   SaveManifest(*version, log_number_);
   current_ = std::move(version);
   imm_.reset();
@@ -79,7 +79,7 @@ std::shared_ptr<FileMeta> DB::WriteLevel0Table(const MemTable& mem, uint64_t num
     auto it = mem.NewIterator();
     // 墓碑也要写进 SSTable：它要遮住更老文件里的同名键
     for (it->SeekToFirst(); it->Valid(); it->Next()) builder.Add(it->key(), it->type(), it->value());
-    builder.Finish();  // 内部已 fsync；目录项由随后 WriteManifest 里的 SyncDir 落盘
+    builder.Finish();  // 内部已 fdatasync；目录项由随后 WriteManifest 里的 SyncDir 落盘
   }
   meta->table = Table::Open(path);
   return meta;

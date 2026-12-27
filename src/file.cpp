@@ -124,7 +124,7 @@ void SyncDir(const std::string& dir) {
 
 void WriteFileAtomically(const std::string& path, std::string_view content) {
   // [持久化] rename 在同一文件系统内是原子的：读者要么看到完整的旧文件，要么看到完整的新文件，
-  // 不会看到写了一半的内容。前提是 rename 之前新文件内容已经 fsync。
+  // 不会看到写了一半的内容。前提是 rename 之前新文件内容已经 fdatasync。
   std::string tmp = path + ".tmp";
   {
     WritableFile file(tmp, /*truncate=*/true);

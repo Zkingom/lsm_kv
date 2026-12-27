@@ -1,18 +1,9 @@
 // file.h —— 对 POSIX 文件系统调用的薄封装
 //
 // 对应组件：LevelDB include/leveldb/env.h + util/env_posix.cc。
-// 面试可能问：
-//   - write() 返回了就代表数据落盘了吗？
-//     答：没有。write() 只是拷进内核页缓存。进程崩溃不会丢（内核还在），
-//     但掉电/内核崩溃会丢。要真正落盘必须 fsync()/fdatasync()。
-//   - 为什么新建文件后还要 fsync 目录？
-//     答：文件内容 fsync 了，但"目录里有这个文件名"这条元数据在目录的数据块里，
-//     掉电后可能文件名都找不到。rename 同理。
-//   - pread 和 lseek+read 有什么区别？
-//     答：pread 自带偏移量、不改文件位置指针，多个线程可以同时用同一个 fd 读不同位置，
-//     不会互相干扰。Phase 6 的多读者依赖这一点。
-//   - write() 为什么要循环？
-//     答：write 可能只写了一部分（短写），也可能被信号打断返回 EINTR。
+// write 处理短写和 EINTR，完成后数据可能仍在页缓存中。
+// fdatasync 同步文件数据，创建或替换文件时还要单独 fsync 目录来持久化目录项。
+// pread 不修改共享的文件偏移量，支持多个线程通过同一 fd 并发读取。
 #pragma once
 
 #include <cstdint>
@@ -84,7 +75,7 @@ class FileLock {
 std::string ReadFileToString(const std::string& path);
 // [持久化] fsync 目录本身，让目录项（新文件名、rename、删除）落盘
 void SyncDir(const std::string& dir);
-// [持久化] 原子地用 content 替换 path：写临时文件 → fsync → rename → fsync 目录
+// [持久化] 原子地用 content 替换 path：写临时文件 → fdatasync → rename → fsync 目录
 void WriteFileAtomically(const std::string& path, std::string_view content);
 
 }  // namespace kv

@@ -3,17 +3,8 @@
 // 对应组件：LevelDB table/table_builder.h、include/leveldb/table.h。
 // 格式见 sstable_format.h。
 //
-// 面试可能问：
-//   - SSTable 为什么是只读（不可变）的？好处是什么？
-//     答：① 写入只有顺序追加，没有随机写；② 多线程读不需要任何锁；
-//     ③ 崩溃时不存在"改了一半"的文件——要么完整写完被 MANIFEST 引用，要么是孤儿文件直接删。
-//     代价是更新/删除只能写新记录，旧数据靠 Compaction 回收（空间放大）。
-//   - 查一个键需要几次磁盘 I/O？
-//     答：索引和过滤器在打开文件时就读进内存，所以每次查找最多读 1 个数据块（1 次 pread）。
-//     加了布隆过滤器后，对不存在的键大概率 0 次 I/O。
-//   - 为什么 Table 继承 enable_shared_from_this？
-//     答：迭代器需要持有 Table 的 shared_ptr，保证迭代过程中即使 Compaction 把这个表
-//     从版本里移除了，表对象（和打开的 fd）也不会被提前销毁。
+// SSTable 发布后不可变。索引和过滤器常驻内存，单表点查最多读取一个数据块。
+// 迭代器持有 Table 的共享所有权，确保版本切换后仍能访问已打开的文件。
 #pragma once
 
 #include <atomic>
@@ -37,7 +28,7 @@ class TableBuilder {
 
   // 键必须严格递增。墓碑也要写进去：它要遮住更老文件里的旧值。
   void Add(std::string_view key, ValueType type, std::string_view value);
-  // 写出剩余数据块、过滤器、索引和 footer，并 fsync。返回文件大小。
+  // 写出剩余数据块、过滤器、索引和 footer，并 fdatasync。返回文件大小。
   uint64_t Finish();
 
   uint64_t NumEntries() const { return num_entries_; }

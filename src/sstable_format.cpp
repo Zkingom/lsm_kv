@@ -43,7 +43,7 @@ Footer DecodeFooter(std::string_view data) {
 void AppendDataEntry(std::string* block, std::string_view key, ValueType type,
                      std::string_view value) {
   // [性能] 没有做前缀压缩。LevelDB 会只存和前一个键不同的后缀，并每 16 条放一个
-  // "重启点"以便块内二分查找。有序键通常前缀相同，压缩能省不少空间。留作练习。
+  // "重启点"以便块内二分查找。有序键通常前缀相同，压缩能省不少空间。
   block->push_back(static_cast<char>(type));
   PutLengthPrefixed(block, key);
   PutLengthPrefixed(block, value);

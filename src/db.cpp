@@ -174,7 +174,7 @@ void DB::ThrowIfBackgroundError() const {
 // ======================== 读路径 ========================
 
 DB::SuperVersion DB::GetSuperVersion() const {
-  // 只在锁内拷贝三个指针（几十纳秒），真正的查找在锁外进行
+  // 只在锁内拷贝三个指针，真正的查找在锁外进行
   std::lock_guard<std::mutex> lock(mu_);
   return SuperVersion{mem_, imm_, current_};
 }

@@ -1,10 +1,7 @@
 // iterator.h —— 统一的有序迭代器接口
 //
 // 对应组件：LevelDB include/leveldb/iterator.h。
-// 面试可能问：
-//   - 为什么 MemTable、SSTable、归并结果都要实现同一个迭代器接口？
-//     答：这样范围扫描可以把它们统一当作"若干有序流"做多路归并，
-//     上层不关心数据在内存还是磁盘。这是 LSM-tree 读路径的核心抽象。
+// MemTable 和 SSTable 通过同一有序流接口参与范围扫描与多路归并。
 #pragma once
 
 #include <algorithm>

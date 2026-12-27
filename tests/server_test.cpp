@@ -73,7 +73,7 @@ class ServerTest : public ::testing::Test {
   std::thread thread_;
 };
 
-// Phase 7 验收：启动服务端，用客户端跑一组读写
+// 启动服务端，用客户端跑一组读写
 TEST_F(ServerTest, ClientReadWrite) {
   Client client("127.0.0.1", server_->port());
   EXPECT_EQ(client.Command("SET k1 v1"), "OK\n");
