@@ -23,8 +23,8 @@ namespace kv {
 
 class Server {
  public:
-  // 绑定 0.0.0.0:port 并开始监听；port 为 0 时由系统分配（测试用）。失败抛 IOError
-  Server(DB* db, uint16_t port);
+  // 绑定指定的 IPv4 地址并开始监听；port 为 0 时由系统分配（测试用）。失败抛 IOError
+  Server(DB* db, uint16_t port, const std::string& bind_address = "0.0.0.0");
   ~Server();
   Server(const Server&) = delete;
   Server& operator=(const Server&) = delete;

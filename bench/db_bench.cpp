@@ -3,7 +3,7 @@
 // 用法：
 //   db_bench [--num=100000] [--reads=N] [--value_size=100] [--memtable_kb=4096]
 //            [--bloom=1] [--benchmarks=fillseq,fillrandom,readrandom,readmissing,scan]
-//            [--dir=/path]   （默认在系统临时目录建一个，跑完删除）
+//            [--dir=/path]   （在指定目录中创建独立子目录并保留结果，默认使用临时目录并清理）
 //
 // 每个测试输出一行 Markdown 表格：吞吐（ops/s）、平均 / p50 / p99 延迟（微秒）以及附加信息。
 //   fillseq      新库，按键顺序写 num 条
@@ -15,11 +15,14 @@
 #include <stdlib.h>
 
 #include <algorithm>
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <limits>
 #include <numeric>
+#include <stdexcept>
 #include <random>
 #include <sstream>
 #include <string>
@@ -41,6 +44,17 @@ struct Flags {
   std::string dir;
 };
 
+template <typename T>
+T ParseNumber(const char* value, T min, T max) {
+  T result{};
+  const char* end = value + std::strlen(value);
+  auto [ptr, ec] = std::from_chars(value, end, result);
+  if (ec != std::errc() || ptr != end || result < min || result > max) {
+    throw std::invalid_argument(std::string("invalid benchmark argument: ") + value);
+  }
+  return result;
+}
+
 Flags ParseFlags(int argc, char** argv) {
   Flags f;
   for (int i = 1; i < argc; ++i) {
@@ -49,11 +63,12 @@ Flags ParseFlags(int argc, char** argv) {
       size_t len = std::strlen(name);
       return arg.compare(0, len, name) == 0 ? arg.c_str() + len : nullptr;
     };
-    if (const char* v = value("--num=")) f.num = std::atoi(v);
-    else if (const char* v = value("--reads=")) f.reads = std::atoi(v);
-    else if (const char* v = value("--value_size=")) f.value_size = std::atoi(v);
-    else if (const char* v = value("--memtable_kb=")) f.memtable_kb = static_cast<size_t>(std::atoll(v));
-    else if (const char* v = value("--bloom=")) f.bloom = std::atoi(v) != 0;
+    if (const char* v = value("--num=")) f.num = ParseNumber(v, 1, std::numeric_limits<int>::max());
+    else if (const char* v = value("--reads=")) f.reads = ParseNumber(v, 1, std::numeric_limits<int>::max());
+    else if (const char* v = value("--value_size=")) f.value_size = ParseNumber(v, 0, std::numeric_limits<int>::max());
+    else if (const char* v = value("--memtable_kb=")) {
+      f.memtable_kb = ParseNumber<size_t>(v, 1, std::numeric_limits<size_t>::max() >> 10);
+    } else if (const char* v = value("--bloom=")) f.bloom = ParseNumber(v, 0, 1) != 0;
     else if (const char* v = value("--benchmarks=")) f.benchmarks = v;
     else if (const char* v = value("--dir=")) f.dir = v;
     else {
@@ -101,12 +116,13 @@ Latencies Measure(int n, Op op) {
 class Benchmark {
  public:
   explicit Benchmark(const Flags& flags) : f_(flags), value_(static_cast<size_t>(flags.value_size), 'v') {
-    owns_dir_ = f_.dir.empty();
-    if (owns_dir_) {
-      std::string tmpl = (std::filesystem::temp_directory_path() / "kvbench-XXXXXX").string();
-      if (::mkdtemp(tmpl.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
-      f_.dir = tmpl;
-    }
+    // --dir 指定父目录。清理操作仅适用于本次创建的临时目录。
+    namespace fs = std::filesystem;
+    fs::path parent = f_.dir.empty() ? fs::temp_directory_path() : fs::path(f_.dir);
+    fs::create_directories(parent);
+    run_dir_ = (parent / "kvbench-XXXXXX").string();
+    if (::mkdtemp(run_dir_.data()) == nullptr) throw std::runtime_error("mkdtemp failed");
+    if (!f_.dir.empty()) std::printf("results in %s\n", run_dir_.c_str());
     // 值用随机字节填充（不影响本引擎：没有压缩）
     std::mt19937 rng(7);
     for (char& c : value_) c = static_cast<char>('a' + rng() % 26);
@@ -114,7 +130,11 @@ class Benchmark {
 
   ~Benchmark() {
     db_.reset();
-    if (owns_dir_) std::filesystem::remove_all(f_.dir);
+    if (f_.dir.empty()) {
+      std::error_code ec;
+      std::filesystem::remove_all(run_dir_, ec);
+      if (ec) std::fprintf(stderr, "cleanup failed: %s\n", ec.message().c_str());
+    }
   }
 
   void Run() {
@@ -138,7 +158,7 @@ class Benchmark {
     } else if (name == "scan") {
       ScanBench();
     } else {
-      std::fprintf(stderr, "unknown benchmark: %s\n", name.c_str());
+      throw std::invalid_argument("unknown benchmark: " + name);
     }
   }
 
@@ -150,11 +170,11 @@ class Benchmark {
 
   void OpenFresh() {
     db_.reset();
-    std::filesystem::remove_all(f_.dir);
+    const auto path = std::filesystem::path(run_dir_) / std::to_string(++fill_id_);
     kv::Options options;
     options.memtable_size = f_.memtable_kb << 10;
     options.use_bloom_filter = f_.bloom;
-    db_ = kv::DB::Open(options, f_.dir);
+    db_ = kv::DB::Open(options, path.string());
   }
 
   void EnsureFilled() {
@@ -220,7 +240,8 @@ class Benchmark {
   }
 
   Flags f_;
-  bool owns_dir_ = false;
+  std::string run_dir_;
+  int fill_id_ = 0;
   std::string value_;
   std::unique_ptr<kv::DB> db_;
 };

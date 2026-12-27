@@ -9,7 +9,7 @@ build_dir="${1:-$repo_dir/build}"
 num="${2:-500000}"
 
 cmake -S "$repo_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release > /dev/null
-cmake --build "$build_dir" -j"$(nproc)" --target db_bench > /dev/null
+cmake --build "$build_dir" -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}" --target db_bench > /dev/null
 
 run() {
   echo "### $1"

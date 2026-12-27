@@ -55,11 +55,17 @@ TEST_F(ProtocolTest, Errors) {
 
 // ---------------- 网络层（真实 TCP 连接）----------------
 
+TEST(ServerBinding, RejectsInvalidAddress) {
+  test::TempDir tmp;
+  auto db = DB::Open(Options(), tmp.path());
+  EXPECT_THROW(Server(db.get(), 0, "invalid"), IOError);
+}
+
 class ServerTest : public ::testing::Test {
  protected:
   void SetUp() override {
     db_ = DB::Open(Options(), tmp_.path());
-    server_ = std::make_unique<Server>(db_.get(), 0);  // 端口 0：系统分配空闲端口
+    server_ = std::make_unique<Server>(db_.get(), 0, "127.0.0.1");  // 端口 0：系统分配空闲端口
     thread_ = std::thread([this] { server_->Run(); });
   }
   void TearDown() override {
