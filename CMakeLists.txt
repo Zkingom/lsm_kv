@@ -22,12 +22,16 @@ find_package(Threads REQUIRED)
 
 option(KV_BUILD_TESTS "Build unit tests" ON)
 if(KV_BUILD_TESTS)
+  if(POLICY CMP0135)
+    cmake_policy(SET CMP0135 NEW)
+  endif()
   include(FetchContent)
   FetchContent_Declare(
     googletest
     URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    URL_HASH SHA256=8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7
   )
+  set(BUILD_GMOCK OFF CACHE BOOL "Build GoogleMock")
   set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
   FetchContent_MakeAvailable(googletest)
 endif()
@@ -68,6 +72,12 @@ target_link_libraries(db_bench PRIVATE kv)
 
 if(KV_BUILD_TESTS)
   enable_testing()
+  add_test(NAME db_bench_directory
+           COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/db_bench_directory.sh" $<TARGET_FILE:db_bench>)
+  add_test(NAME server_restart
+           COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/server_restart.sh"
+                   $<TARGET_FILE:kv_server> $<TARGET_FILE:kv_cli>)
+  set_tests_properties(db_bench_directory server_restart PROPERTIES TIMEOUT 30)
   add_executable(kv_tests
     tests/skiplist_test.cpp
     tests/memtable_test.cpp

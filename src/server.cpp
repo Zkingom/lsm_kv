@@ -15,7 +15,7 @@
 namespace kv {
 namespace {
 
-constexpr size_t kMaxLineLength = 1 << 20;      // 单条命令最长 1MB，超过视为恶意/错误客户端
+constexpr size_t kMaxLineLength = 1 << 20;      // 尚未分帧的尾行限制
 constexpr size_t kMaxOutputBuffer = 4 << 20;    // 输出缓冲超过 4MB 暂停读（背压）
 constexpr int kMaxEvents = 64;
 
@@ -23,17 +23,19 @@ constexpr int kMaxEvents = 64;
   throw IOError(what + ": " + std::strerror(errno));
 }
 
-int CreateListenSocket(uint16_t port) {
+int CreateListenSocket(uint16_t port, const std::string& bind_address) {
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(port);
+  if (::inet_pton(AF_INET, bind_address.c_str(), &addr.sin_addr) != 1) {
+    throw IOError("invalid IPv4 bind address: " + bind_address);
+  }
   int fd = ::socket(AF_INET, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
   if (fd < 0) ThrowErrno("socket");
   // SO_REUSEADDR：服务重启时，旧连接还在 TIME_WAIT 也能立刻重新绑定同一端口
   int one = 1;
   ::setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
 
-  sockaddr_in addr{};
-  addr.sin_family = AF_INET;
-  addr.sin_addr.s_addr = htonl(INADDR_ANY);
-  addr.sin_port = htons(port);  // 网络字节序是大端，htons 负责转换
   if (::bind(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) < 0) {
     ::close(fd);
     ThrowErrno("bind");
@@ -61,8 +63,8 @@ void EpollCtl(int epoll_fd, int op, int fd, uint32_t events) {
 
 }  // namespace
 
-Server::Server(DB* db, uint16_t port) : db_(db) {
-  listen_fd_ = CreateListenSocket(port);
+Server::Server(DB* db, uint16_t port, const std::string& bind_address) : db_(db) {
+  listen_fd_ = CreateListenSocket(port, bind_address);
   port_ = LocalPort(listen_fd_);
   epoll_fd_ = ::epoll_create1(EPOLL_CLOEXEC);
   if (epoll_fd_ < 0) ThrowErrno("epoll_create1");

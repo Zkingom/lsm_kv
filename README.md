@@ -1,37 +1,57 @@
 # lsm-kv
 
-一个 C++20 实验性 LSM-tree 键值存储引擎，结构参考 LevelDB，仅依赖标准库和 Linux 系统调用。
+A C++20 key-value engine for Linux with a four-level LSM tree, write-ahead logging, concurrent readers and a TCP interface built on `epoll`. The engine follows LevelDB's storage design and uses the C++ standard library and Linux system calls at runtime.
 
-**English overview:** An experimental LSM-tree key-value engine with WAL recovery, SSTables, Bloom filters, leveled compaction, concurrent reads and an epoll-based TCP interface. See [docs/PROGRESS.md](docs/PROGRESS.md) for benchmark conditions and known limitations.
+**How much work does a failed lookup do?** In a [500,000-key benchmark](docs/BENCHMARKS.md), enabling Bloom filters reduced average SSTable data-block reads per missing key from **1.539 to 0.013**. The benchmark used a single client thread, a warm OS page cache and a 4 MiB MemTable on WSL2. The counters measure logical block reads inside the engine.
 
-**功能**
+[Storage API](include/kv/db.h) · [Design decisions (中文)](docs/DECISIONS.md) · [Benchmark methodology](docs/BENCHMARKS.md)
 
-- 跳表 MemTable（墓碑删除）
-- 预写日志 WAL（CRC32 校验，写到一半崩溃可正确截断恢复）
-- SSTable：数据块 + 布隆过滤器 + 索引 + footer，每块带校验和
-- MANIFEST 原子更新、孤儿文件清理，刷盘/压缩任意时刻崩溃都可恢复
-- 4 层 Leveled Compaction（丢弃旧版本，墓碑在无更深旧版本时回收，trivial move）
-- 单写者 + 多读者并发，后台线程刷盘与压缩，写停顿背压
-- epoll 单 Reactor TCP 服务（`SET / GET / DEL / SCAN`）+ 命令行客户端
-- `db_bench` 基准：吞吐、p50/p99、写放大、每次读的数据块数
+## Build and test
 
-**测试**：41 个 GoogleTest 用例，包括"在 WAL 的每一个字节位置截断"、与 `std::map` 的随机对拍（含重启和多层压缩）、多线程压力测试，ThreadSanitizer 下 0 报告。
-
-## 快速开始
-
-需要 Linux（或 WSL2）、g++ ≥ 11、CMake ≥ 3.20。
+Use Linux or WSL2, a C++20 compiler such as GCC 11+, CMake 3.20+ and Bash. The test build fetches GoogleTest 1.14.0. See [offline builds and sanitizer setup](docs/TROUBLESHOOTING.md) for alternatives.
 
 ```bash
-scripts/build_and_test.sh          # 编译并运行全部测试
-scripts/run_tsan.sh                # ThreadSanitizer 构建并运行测试
-scripts/run_bench.sh build 500000  # 基准对比矩阵
-
-./build/kv_server --port 6380 --dir /tmp/kvdata &
-./build/kv_cli --port 6380 SET hello world
-./build/kv_cli --port 6380 GET hello
+CMAKE_BUILD_PARALLEL_LEVEL=2 scripts/build_and_test.sh
 ```
 
-## 文档
+The script builds `libkv.a`, `kv_server`, `kv_cli`, `db_bench` and the tests under `build/`, then runs CTest. To run just the recovery and differential checks again, use
 
-- [docs/PROGRESS.md](docs/PROGRESS.md)：各阶段完成内容、运行方式、基准结果与分析
-- [docs/DECISIONS.md](docs/DECISIONS.md)：每个设计决策的原因与备选方案
+```bash
+ctest --test-dir build -R 'WalTest|MatchesStdMap' --output-on-failure
+```
+
+## Try a range scan
+
+Start the server in one terminal with a dedicated database directory. Use loopback on a trusted machine. Omitting `--bind` listens on all IPv4 interfaces, and the protocol has no authentication or TLS.
+
+```bash
+./build/kv_server --bind 127.0.0.1 --port 6380 --dir ./kvdata
+```
+
+In a second terminal, insert two keys, delete one, then scan the half-open interval `[p:1, p:3)`.
+
+```bash
+printf 'SET p:1 red\nSET p:2 blue\nDEL p:1\nSCAN p:1 p:3\n' | ./build/kv_cli --port 6380
+```
+
+With a fresh directory, the three updates return `OK` and the scan returns `p:2 blue` followed by `END`. Stop the server with Ctrl+C, restart it with the same directory and run `./build/kv_cli --port 6380 GET p:2` to check recovery. The [line protocol](include/kv/protocol.h) limits scans to 1,000 rows.
+
+## Storage and concurrency
+
+| Operation | Implementation | Trade-off |
+| --- | --- | --- |
+| [Write](src/db.cpp) | A mutex serializes writers. Each appends a CRC32-protected WAL record before updating a skip list. | Once the active table fills, an outstanding flush or a backlog of L0 files can stall writers. |
+| [Read](src/version.cpp) | Readers retain shared ownership of the active and frozen tables and an immutable file version. The lookup checks overlapping L0 tables newest first, then binary-searches at most one file per deeper level. | A tombstone stops the search. Each candidate [SSTable](src/sstable.cpp) keeps its index and optional Bloom filter in memory. |
+| [Scan](src/merging_iterator.cpp) | Copy in-memory tables and merge ordered streams, resolving duplicate keys by recency. | Copying all in-memory records can dominate short scans. Selecting the next key takes O(k) comparisons across k streams. |
+| [Compact](src/compaction.cpp) | One [background worker](src/db_background.cpp) prioritizes flushes and merges overlapping ranges. A merge can drop a tombstone when no deeper file range covers its key. | This simplifies version publication. A long compaction can delay the next flush. |
+
+On restart the engine loads the MANIFEST and replays the valid prefix of each live [WAL](src/wal.cpp). A flush synchronizes the new table and replaces the MANIFEST before retiring the old log. By default, writes can remain in the OS page cache. [`sync_wal`](include/kv/options.h) requests `fdatasync` per record. The recovery tests cover truncated logs and restarts, with no exhaustive power-loss guarantee.
+
+## Correctness checks
+
+- [WAL recovery](tests/wal_test.cpp) truncates a four-record log at every byte offset and checks the recovered records and byte count.
+- A [process recovery test](tests/server_restart.sh) waits for acknowledged updates on loopback, kills the server, reopens the same directory and verifies the surviving value and deletion. The OS and page cache remain live.
+- [Differential tests](tests/db_fuzz_test.cpp) run 20,000 randomized steps per configuration across four fixed seeds against `std::map`, including range scans, compaction and restarts.
+- [Concurrency tests](tests/concurrency_test.cpp) exercise readers during writes and multiple competing writers. [TCP tests](tests/server_test.cpp) cover fragmented lines, pipelining and eight concurrent clients.
+
+This experimental engine exposes the latest value per key. It has no MVCC snapshots or application-level block cache. The [single reactor](src/server.cpp) executes commands synchronously, so a slow scan or write stall delays unrelated connections.

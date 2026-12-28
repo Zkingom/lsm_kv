@@ -45,8 +45,8 @@ LookupResult MemTable::Get(const std::string& key, std::string* value) const {
 }
 
 std::unique_ptr<Iterator> MemTable::NewIterator() const {
-  // [性能] 把整张表拷贝成快照再迭代：实现简单，并且迭代期间不需要一直持有锁
-  // （Phase 6 并发时很重要）。代价是一次 O(n) 拷贝，内存最多翻倍到 2×memtable_size。
+  // [性能] 把整张表拷贝成快照再迭代：实现简单，并且迭代期间不需要一直持有锁。
+  // 每个并发扫描都要拷贝全部 n 条记录，即使只请求一行。
   // LevelDB 的做法是让迭代器直接走跳表（依赖无锁跳表的并发读安全）。
   std::shared_lock<std::shared_mutex> lock(mu_);
   std::vector<Record> records;

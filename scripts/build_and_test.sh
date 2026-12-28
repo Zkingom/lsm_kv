@@ -11,6 +11,6 @@ build_dir="${1:-$repo_dir/build}"
 shift || true
 
 cmake -S "$repo_dir" -B "$build_dir" -DCMAKE_BUILD_TYPE=Release "$@"
-cmake --build "$build_dir" -j"$(nproc)"
+cmake --build "$build_dir" -j"${CMAKE_BUILD_PARALLEL_LEVEL:-$(nproc)}"
 cd "$build_dir"
 ctest --output-on-failure

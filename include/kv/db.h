@@ -1,28 +1,12 @@
 // db.h —— 对外接口
 //
 // 对应组件：LevelDB include/leveldb/db.h + db/db_impl.h。
-// 面试可能问：
-//   - Get 为什么返回 std::optional 而不是空字符串？
-//     答：空字符串是合法的值，必须和"键不存在"区分开。
-//   - 写入的顺序为什么是"先 WAL 后 MemTable"？反过来会怎样？
-//     答：反过来的话，写完内存还没写日志时崩溃，这条数据可能已经被别的读者读到，
-//     重启后却消失了（读到了"不存在的历史"）。先写日志保证：任何被看见过的写入都能恢复。
-//   - 刷盘过程中任意时刻崩溃，数据会丢吗？
-//     答：不会。顺序是 ① 写完并 fsync SSTable ② 原子更新 MANIFEST ③ 删除旧 WAL。
-//     ①②之间崩溃：SSTable 是孤儿（启动时删掉），WAL 还在，重放即可；
-//     ②③之间崩溃：旧 WAL 编号小于 MANIFEST 的 log_number，启动时被识别为过期并删除。
-//
-// 并发模型（Phase 6）：
-//   - 单写者：所有 Put/Delete 先拿 write_mu_，同一时刻只有一个线程在写。
-//   - 多读者：Get/Scan 只在 mu_ 下拷贝三个 shared_ptr（mem_、imm_、current_，合起来
-//     相当于 RocksDB 的 SuperVersion），然后立刻放锁去读。MemTable 自带读写锁；
-//     冻结表、SSTable、Version 都是不可变的，读它们不需要任何锁。
-//   - 一个后台线程：负责刷盘和压缩。耗时的文件 I/O 都在放开 mu_ 之后做。
-//   - 加锁顺序固定为 write_mu_ → mu_ → MemTable 内部锁，避免死锁。
-//
-//   - 面试可能问：读者读到一半，后台把它正在读的 SSTable 删了怎么办？
-//     答：读者手里的 shared_ptr<Version> 让 Table 对象（及其打开的 fd）一直活着。
-//     Linux 上 unlink 一个仍被打开的文件，只是删掉目录项，数据要等最后一个 fd 关闭才释放。
+// Put/Delete 持有 write_mu_，先追加 WAL，再更新可见的 MemTable。
+// Get/Scan 在 mu_ 下取得 mem_、imm_ 和 current_ 的共享所有权，再到锁外查询。
+// MemTable 使用读写锁。Version 持有 Table 及其文件描述符，unlink 后仍允许已有读者读完。
+// 加锁顺序为 write_mu_ → mu_ → MemTable 内部锁。
+// 后台线程在 mu_ 外生成 SSTable，持锁发布 MANIFEST、安装版本、清理过期文件。
+// 发布前旧 WAL 仍可重放，发布后由 MANIFEST 标识生效的表及需重放的日志。
 #pragma once
 
 #include <condition_variable>

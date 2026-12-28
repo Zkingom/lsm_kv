@@ -70,7 +70,7 @@ TEST(DBTest, TruncatedWalTailIsDiscarded) {
     auto db = OpenDB(tmp.path());
     for (int i = 0; i < 99; ++i) EXPECT_EQ(db->Get("key" + std::to_string(i)), "value" + std::to_string(i));
     EXPECT_FALSE(db->Get("key99").has_value());  // 残缺的那条被丢弃
-    // 崩溃恢复后继续写，新记录必须能在下次重启时读到（说明残缺部分被物理截断了）
+    // 崩溃恢复后继续写，新记录必须能在下次重启时读到（恢复会切换到新 WAL）
     db->Put("after", "crash");
   }
   auto db = OpenDB(tmp.path());
@@ -99,7 +99,7 @@ Options SmallMemTableOptions() {
   return options;
 }
 
-// Phase 3 验收：写入远超阈值的数据（多次刷盘），重启后全部能读回
+// 写入远超阈值的数据（多次刷盘），重启后全部能读回
 TEST(DBTest, FlushToSSTableAndReadBackAfterReopen) {
   test::TempDir tmp;
   const int n = 5000;

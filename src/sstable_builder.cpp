@@ -40,7 +40,7 @@ uint64_t TableBuilder::Finish() {
   }
   footer.index = WriteBlock(&file_, index_block_);
   file_.Append(EncodeFooter(footer));
-  // [持久化] 必须 fsync 之后才能把这个文件记进 MANIFEST，否则掉电后
+  // [持久化] 必须 fdatasync 之后才能把这个文件记进 MANIFEST，否则掉电后
   // MANIFEST 指向一个内容不完整的文件。
   file_.Sync();
   return file_.Size();

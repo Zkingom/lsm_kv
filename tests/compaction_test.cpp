@@ -25,7 +25,7 @@ int TotalFiles(const DB& db) {
 
 std::string Key(int i) { return "key" + std::to_string(i); }
 
-// Phase 5 验收：大量覆盖写后，文件数和总大小都远小于"不压缩"时的规模
+// 大量覆盖写后，文件数和总大小都远小于"不压缩"时的规模
 TEST(CompactionTest, OverwritesShrinkFilesAndBytes) {
   test::TempDir tmp;
   auto db = DB::Open(SmallOptions(), tmp.path());
@@ -48,7 +48,7 @@ TEST(CompactionTest, OverwritesShrinkFilesAndBytes) {
   for (int i = 0; i < keys; ++i) ASSERT_EQ(db->Get(Key(i)), value + std::to_string(rounds - 1));
 }
 
-// 墓碑只有压到最底层（下面再没有旧版本）时才会被真正丢弃
+// 旧值在最底层时，墓碑需要一直保留到覆盖旧值的合并
 TEST(CompactionTest, TombstonesAreDroppedAtBottomLevel) {
   test::TempDir tmp;
   auto db = DB::Open(SmallOptions(), tmp.path());

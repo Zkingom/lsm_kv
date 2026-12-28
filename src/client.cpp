@@ -45,7 +45,7 @@ Client::Client(const std::string& host, uint16_t port) {
     errno = saved;
     ThrowErrno("connect " + host + ":" + std::to_string(port));
   }
-  // 关闭 Nagle 算法：小请求立即发出，不等凑够一个包（否则一问一答会多出几十毫秒延迟）
+  // 关闭 Nagle 算法：小请求立即发出，不等凑够一个包
   int one = 1;
   ::setsockopt(fd_, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
 }

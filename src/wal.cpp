@@ -43,14 +43,14 @@ void WalWriter::AddRecord(ValueType type, std::string_view key, std::string_view
   EncodeFixed32(record.data(), Crc32(std::string_view(record).substr(4)));
 
   // [持久化] 整条记录拼好后一次性写出，减少"只写了半条"的窗口；
-  // 即使真的只写了半条，重放时 crc/长度校验也会发现并截断。
+  // 重放在首条不完整或校验失败的记录处停止。
   file_.Append(record);
-  // [持久化][性能] 每条都 fsync 最安全，但每次要等磁盘（毫秒级），吞吐会下降几十倍。
+  // [持久化][性能] 启用逐条 fdatasync 时，写者需要等待数据同步。
   if (sync_each_write_) file_.Sync();
 }
 
 WalReplayResult ReplayWal(const std::string& path, const WalApplyFn& apply) {
-  // [性能] 一次性把整个日志读进内存。日志大小约等于 MemTable 阈值（默认 4MB），可以接受。
+  // [性能] 一次性把整个日志读进内存。反复覆盖同一批键时，日志可能远大于 MemTable。
   std::string data = ReadFileToString(path);
   WalReplayResult result;
   result.file_bytes = data.size();
